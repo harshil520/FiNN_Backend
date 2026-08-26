@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { DashboardService } from './dashboard.service';
 import { SupabaseService } from '../../infrastructure/supabase/supabase.service';
 import { BalanceService } from '../balance/balance.service';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
 describe('DashboardService', () => {
   let service: DashboardService;
@@ -28,6 +29,7 @@ describe('DashboardService', () => {
         DashboardService,
         { provide: SupabaseService, useValue: supabaseService },
         { provide: BalanceService, useValue: balanceService },
+        { provide: SubscriptionsService, useValue: { processDueSubscriptions: jest.fn().mockResolvedValue([]) } },
       ],
     }).compile();
 
@@ -44,11 +46,17 @@ describe('DashboardService', () => {
         data: [{ total_income: 3000, total_expense: 1200 }],
         error: null,
       });
+      mockAdminClient.from.mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        eq: jest.fn().mockReturnThis(),
+        gte: jest.fn().mockReturnThis(),
+        lte: jest.fn().mockResolvedValue({ data: [{ amount: 300 }], error: null }),
+      });
 
       const res = await service.getMonthlyCashflow('user-1', { month: '2026-08' });
       expect(res.totalIncome).toBe(3000);
-      expect(res.totalExpense).toBe(1200);
-      expect(res.netBalance).toBe(1800);
+      expect(res.totalExpense).toBe(1500);
+      expect(res.netBalance).toBe(1500);
     });
   });
 });

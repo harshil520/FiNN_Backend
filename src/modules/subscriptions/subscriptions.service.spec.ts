@@ -50,7 +50,7 @@ describe('SubscriptionsService', () => {
                 name: 'Netflix',
                 amount: 15.99,
                 frequency: 'Monthly',
-                next_due_date: '2026-09-01T00:00:00Z',
+                next_due_date: '2099-01-01',
               },
               error: null,
             }),
@@ -62,7 +62,7 @@ describe('SubscriptionsService', () => {
         name: 'Netflix',
         amount: 15.99,
         frequency: SubscriptionFrequency.MONTHLY,
-        nextDueDate: '2026-09-01T00:00:00Z',
+        nextDueDate: '2099-01-01',
       });
 
       expect(res.id).toBe('sub-1');

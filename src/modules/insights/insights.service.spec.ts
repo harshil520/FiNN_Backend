@@ -30,47 +30,28 @@ describe('InsightsService', () => {
     expect(service).toBeDefined();
   });
 
-  describe('getSavingsRate', () => {
-    it('should compute rate from income and ledger', async () => {
-      // Mock income transactions
-      mockAdminClient.from.mockReturnValueOnce({
-        select: jest.fn().mockReturnValue({
-          eq: jest.fn().mockReturnValue({
-            eq: jest.fn().mockReturnValue({
-              eq: jest.fn().mockReturnValue({
-                gte: jest.fn().mockReturnValue({
-                  lte: jest.fn().mockResolvedValue({
-                    data: [{ amount: 4000 }],
-                    error: null,
-                  }),
-                }),
-              }),
-            }),
-          }),
-        }),
-      });
+  const chain = (data) => {
+    const api: any = {
+      select: jest.fn(() => api),
+      eq: jest.fn(() => api),
+      gte: jest.fn(() => api),
+      lte: jest.fn().mockResolvedValue({ data, error: null }),
+    };
+    return api;
+  };
 
-      // Mock savings ledger entries
-      mockAdminClient.from.mockReturnValueOnce({
-        select: jest.fn().mockReturnValue({
-          eq: jest.fn().mockReturnValue({
-            gte: jest.fn().mockReturnValue({
-              lte: jest.fn().mockResolvedValue({
-                data: [
-                  { amount: 1200, type: 'CONTRIBUTION' },
-                  { amount: 200, type: 'WITHDRAWAL' },
-                ],
-                error: null,
-              }),
-            }),
-          }),
-        }),
-      });
+  describe('getSavingsRate', () => {
+    it('should compute current-month rate from income minus expenses and recurrences', async () => {
+      mockAdminClient.from
+        .mockReturnValueOnce(chain([{ amount: 4000 }]))
+        .mockReturnValueOnce(chain([{ amount: 1000 }]))
+        .mockReturnValueOnce(chain([{ amount: 200 }]));
 
       const res = await service.getSavingsRate('user-1');
       expect(res.totalIncome).toBe(4000);
-      expect(res.totalSaved).toBe(1000);
-      expect(res.rate).toBe(25);
+      expect(res.totalExpense).toBe(1200);
+      expect(res.totalSaved).toBe(2800);
+      expect(res.rate).toBe(70);
     });
   });
 });

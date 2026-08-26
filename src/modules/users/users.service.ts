@@ -8,12 +8,16 @@ import {
 import { SupabaseService } from '../../infrastructure/supabase/supabase.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ErrorCode } from '../../common/constants/error-codes';
+import { BalanceService } from '../balance/balance.service';
 
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
 
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly balanceService: BalanceService,
+  ) {}
 
   async getProfile(userId: string, token?: string) {
     const client = this.supabaseService.getClient(token);
@@ -31,7 +35,7 @@ export class UsersService {
       });
     }
 
-    return this.mapProfile(data);
+    return this.mapProfile(data, await this.safeBalance(userId, token));
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto, token?: string) {
@@ -78,7 +82,7 @@ export class UsersService {
       });
     }
 
-    return this.mapProfile(data);
+    return this.mapProfile(data, await this.safeBalance(userId, token));
   }
 
   async searchProfiles(query: string, currentUserId: string, token?: string) {
@@ -106,7 +110,15 @@ export class UsersService {
     }));
   }
 
-  private mapProfile(raw: any) {
+  private async safeBalance(userId: string, token?: string) {
+    try {
+      return await this.balanceService.getBalance(userId, token);
+    } catch {
+      return { availableBalance: 0, totalSavingAmount: 0 };
+    }
+  }
+
+  private mapProfile(raw: any, balance?: { availableBalance: number; totalSavingAmount: number }) {
     return {
       id: raw.id,
       username: raw.username,
@@ -116,6 +128,8 @@ export class UsersService {
       avatarUrl: raw.avatar_url,
       isActivated: raw.is_activated,
       updatedAt: raw.updated_at,
+      availableBalance: balance?.availableBalance ?? 0,
+      totalSavingAmount: balance?.totalSavingAmount ?? 0,
     };
   }
 }

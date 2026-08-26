@@ -8,6 +8,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { SubscriptionFrequency } from './create-subscription.dto';
+import { PaymentMode } from '../../transactions/dto/create-transaction.dto';
 
 export class UpdateSubscriptionDto {
   @IsOptional()
@@ -35,4 +36,8 @@ export class UpdateSubscriptionDto {
   @IsOptional()
   @IsString()
   categoryId?: string;
+
+  @IsOptional()
+  @IsEnum(PaymentMode)
+  paymentMode?: PaymentMode;
 }

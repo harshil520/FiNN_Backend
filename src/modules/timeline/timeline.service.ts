@@ -17,7 +17,10 @@ export interface TimelineItem {
     | 'SPLIT_SETTLED'
     | 'ASSET_BUY'
     | 'ASSET_SELL'
-    | 'SUBSCRIPTION';
+    | 'SUBSCRIPTION'
+    | 'GOAL_CONTRIBUTION'
+    | 'GOAL_WITHDRAWAL'
+    | 'EMERGENCY_FUND';
   status?: string;
   category?: any;
 }
@@ -60,6 +63,12 @@ export class TimelineService {
     const { data: subPayments } = await client
       .from('subscription_payments_raw')
       .select('*, subscription:subscriptions(name)')
+      .eq('user_id', userId);
+
+    // 6. Goal / emergency fund transfers
+    const { data: ledger } = await client
+      .from('savings_ledger_raw')
+      .select('*, goal:financial_goals(name)')
       .eq('user_id', userId);
 
     const aggregated: TimelineItem[] = [];
@@ -148,17 +157,51 @@ export class TimelineService {
     // Subscription Payments
     (subPayments || []).forEach((sp: any) => {
       if (sp.skip_balance_update !== true) {
+        let name = sp.subscription?.name || sp.name || 'Subscription';
+        let paymentMode = 'Unknown';
+        const modeMatch = name.match(/^(.*)\s+\[(UPI|Card|Cash|Bank Transfer)\]$/i);
+        if (modeMatch) {
+          name = modeMatch[1];
+          paymentMode = modeMatch[2];
+        }
         aggregated.push({
           id: sp.id,
           date: sp.payment_date,
           amount: Number(sp.amount),
           type: 'expense',
-          title: sp.subscription?.name || sp.name || 'Subscription',
-          description: 'Recurring Payment',
+          title: name,
+          description: `Via ${paymentMode} (Recurring)`,
           sourceType: 'SUBSCRIPTION',
           status: 'PAID',
         });
       }
+    });
+
+    // Goal contributions / withdrawals and emergency fund
+    (ledger || []).forEach((e: any) => {
+      const isWithdrawal = String(e.type || '').toUpperCase() === 'WITHDRAWAL';
+      const isEmergency = !!e.is_emergency_fund;
+      const goalName = e.goal?.name || 'goal';
+      aggregated.push({
+        id: e.id,
+        date: e.date,
+        amount: Number(e.amount),
+        type: isWithdrawal ? 'income' : 'expense',
+        title: isEmergency
+          ? isWithdrawal
+            ? 'Emergency fund withdrawal'
+            : 'Emergency fund deposit'
+          : isWithdrawal
+            ? `Withdrew from ${goalName}`
+            : `Added to ${goalName}`,
+        description: e.notes || (isEmergency ? 'Emergency reserve' : 'Goal transfer'),
+        sourceType: isEmergency
+          ? 'EMERGENCY_FUND'
+          : isWithdrawal
+            ? 'GOAL_WITHDRAWAL'
+            : 'GOAL_CONTRIBUTION',
+        status: 'PAID',
+      });
     });
 
     // Chronological Sort

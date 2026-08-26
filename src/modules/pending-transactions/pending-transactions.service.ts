@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ForbiddenException,
   InternalServerErrorException,
+  BadRequestException,
   Logger,
 } from '@nestjs/common';
 import { SupabaseService } from '../../infrastructure/supabase/supabase.service';
@@ -15,6 +16,7 @@ import { UpdatePendingTransactionDto } from './dto/update-pending-transaction.dt
 import { SettlePendingDto } from './dto/settle-pending.dto';
 import { ErrorCode } from '../../common/constants/error-codes';
 import Decimal from 'decimal.js';
+import { randomUUID } from 'crypto';
 
 @Injectable()
 export class PendingTransactionsService {
@@ -182,24 +184,50 @@ export class PendingTransactionsService {
     const client = this.supabaseService.getClient(token);
     const date = dto.paymentDate || new Date().toISOString();
 
-    const isFullyPaid = new Decimal(item.amount).lte(dto.amount);
-    const newStatus = isFullyPaid ? PendingTransactionStatus.PAID : PendingTransactionStatus.PARTIAL_PAID;
+    if (item.parentId) {
+      throw new BadRequestException({
+        code: ErrorCode.INVALID_STATE,
+        message: 'Settle the original debt, not a payment record',
+      });
+    }
 
-    // 1. Create partial/full settlement child record
+    if (item.status === PendingTransactionStatus.PAID) {
+      throw new BadRequestException({
+        code: ErrorCode.INVALID_STATE,
+        message: 'This item is already fully settled',
+      });
+    }
+
+    const remainingDue = new Decimal(item.amount);
+    const payAmount = new Decimal(dto.amount);
+    if (payAmount.gt(remainingDue)) {
+      throw new BadRequestException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Settlement amount cannot exceed the remaining due',
+      });
+    }
+
+    const isFullyPaid = remainingDue.minus(payAmount).lte(0.009);
+    const newStatus = isFullyPaid
+      ? PendingTransactionStatus.PAID
+      : PendingTransactionStatus.PARTIAL_PAID;
+    const remaining = isFullyPaid ? 0 : remainingDue.minus(payAmount).toNumber();
+
     const { data: child, error: childError } = await client
       .from('pending_transactions')
       .insert([
         {
           user_id: userId,
-          amount: dto.amount,
+          amount: payAmount.toNumber(),
           type: item.type,
           date,
           payment_mode: dto.paymentMode || 'UPI',
           status: 'PAID',
           person_name: item.personName,
           parent_id: id,
-          notes: dto.notes || `Settlement for ${item.personName}`,
+          notes: dto.notes || (isFullyPaid ? 'Full Settlement' : 'Partial Payment'),
           split_group_id: item.splitGroupId || null,
+          idempotency_key: randomUUID(),
         },
       ])
       .select()
@@ -209,30 +237,26 @@ export class PendingTransactionsService {
       this.logger.error(`Failed to insert settlement child: ${childError?.message}`);
       throw new InternalServerErrorException({
         code: ErrorCode.DATABASE_ERROR,
-        message: 'Failed to record settlement payment',
+        message: childError?.message || 'Failed to record settlement payment',
       });
     }
 
-    // 2. Update parent transaction status and remaining amount
-    const remaining = Math.max(0, new Decimal(item.amount).minus(dto.amount).toNumber());
     await client
       .from('pending_transactions')
       .update({
         status: newStatus,
-        amount: isFullyPaid ? item.amount : remaining,
+        amount: isFullyPaid ? Number(item.amount) : remaining,
       })
       .eq('id', id);
 
-    // 3. Adjust user available balance:
-    // If pending item was 'income' (money owed to me), receiving settlement increases balance (+dto.amount)
-    // If pending item was 'expense' (money I owe), paying settlement decreases balance (-dto.amount)
-    const amountChange = item.type === 'income' ? dto.amount : -dto.amount;
+    // Income (they owe you): cash in. Expense (you owe): cash out.
+    const amountChange = item.type === 'income' ? payAmount.toNumber() : -payAmount.toNumber();
     await this.balanceService.updateBalance(userId, amountChange, date, token);
 
     return {
       settlement: this.mapPending(child),
       parentStatus: newStatus,
-      remainingAmount: remaining,
+      remainingAmount: isFullyPaid ? 0 : remaining,
     };
   }
 

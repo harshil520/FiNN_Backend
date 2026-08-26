@@ -22,6 +22,12 @@ import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-
 export class SubscriptionsController {
   constructor(private readonly subscriptionsService: SubscriptionsService) {}
 
+  @Post('process-due')
+  @HttpCode(HttpStatus.OK)
+  async processDue(@CurrentUser() user: AuthenticatedUser) {
+    return this.subscriptionsService.processDueSubscriptions(user.id, user.token);
+  }
+
   @Get('payments')
   async listPayments(@CurrentUser() user: AuthenticatedUser) {
     return this.subscriptionsService.listPayments(user.id, user.token);

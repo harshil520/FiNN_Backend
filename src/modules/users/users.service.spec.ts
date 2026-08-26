@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersService } from './users.service';
 import { SupabaseService } from '../../infrastructure/supabase/supabase.service';
+import { BalanceService } from '../balance/balance.service';
 import { NotFoundException, ConflictException } from '@nestjs/common';
 
 describe('UsersService', () => {
@@ -21,6 +22,12 @@ describe('UsersService', () => {
       providers: [
         UsersService,
         { provide: SupabaseService, useValue: supabaseService },
+        {
+          provide: BalanceService,
+          useValue: {
+            getBalance: jest.fn().mockResolvedValue({ availableBalance: 14250, totalSavingAmount: 500 }),
+          },
+        },
       ],
     }).compile();
 
@@ -57,6 +64,7 @@ describe('UsersService', () => {
       expect(profile.id).toBe('u-1');
       expect(profile.username).toBe('alex');
       expect(profile.displayName).toBe('Alex');
+      expect(profile.availableBalance).toBe(14250);
     });
 
     it('should throw NotFoundException if profile does not exist', async () => {

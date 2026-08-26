@@ -8,6 +8,7 @@ import {
   IsString,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { PaymentMode } from '../../transactions/dto/create-transaction.dto';
 
 export enum SubscriptionFrequency {
   MONTHLY = 'Monthly',
@@ -40,4 +41,8 @@ export class CreateSubscriptionDto {
   @IsOptional()
   @IsString()
   categoryId?: string;
+
+  @IsOptional()
+  @IsEnum(PaymentMode)
+  paymentMode?: PaymentMode;
 }
